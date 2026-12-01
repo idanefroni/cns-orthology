@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CNS orthology browser</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a reference tool from a genetics lab, clinical and exact, a newspaper graphics desk's restraint
+   IDEA: a genome browser's ortholog card: one gene, sixteen genomes, the regulatory evidence beside each copy
+   PICTURE: the ranked-copy table itself, with CNS bars and a per-level retention strip for every candidate
+   COLOUR/TYPE: white, ink #121212, red tab #e3120b, slate #2e6f8e, pale panels #e3ecf0; Source Serif 4 titles, Inter text
+   LAYOUT: red tab, title, search row, summary table across genomes, expandable candidate tables, method notes */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e9eef0);--mut:light-dark(#5d6870,#93a3ad);--rule:light-dark(#d5dde1,#2a3a42);--panel:light-dark(#e3ecf0,#18262d);--red:#e3120b;--slate:light-dark(#2e6f8e,#7fb6d1);--minor:light-dark(#8fb3c6,#5c8aa1);--bar:light-dark(#c9d6dd,#2c3f48)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,3.5vw,48px) max(5vw,16px);max-width:1240px;margin:0 auto}
+.tab{display:inline-block;background:var(--red);color:#fff;font:600 13px Inter,sans-serif;padding:5px 10px;margin-bottom:14px}
+h1{font:600 clamp(30px,4.4vw,46px)/1.05 'Source Serif 4',Georgia,serif;margin:0 0 10px;text-wrap:balance}
+h2{font:600 24px/1.15 'Source Serif 4',Georgia,serif;margin:0 0 8px}
+p{margin:0 0 10px;max-width:70ch}
+.lede{color:var(--mut);font-size:17px}
+.controls{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr) minmax(0,190px);gap:12px;margin:18px 0 8px;align-items:end}
+label{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+select,input,button{font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:6px;min-height:44px;padding:8px 12px;width:100%}
+button{cursor:pointer;width:auto;background:var(--panel)}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--slate);outline-offset:2px}
+.sugg{position:relative}
+#list{position:absolute;z-index:5;left:0;right:0;top:100%;margin:2px 0 0;padding:0;list-style:none;background:var(--bg);border:1px solid var(--rule);border-radius:6px;max-height:320px;overflow:auto;display:none;box-shadow:0 6px 20px #0002}
+#list li{padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--rule);font-size:14px}
+#list li[aria-selected=true],#list li:hover{background:var(--panel)}
+#list b{font-weight:600}#list span{color:var(--mut)}
+.ex{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 0;font-size:14px;color:var(--mut);align-items:center}
+.ex button{min-height:36px;padding:4px 10px;font-size:14px}
+.status{color:var(--mut);font-size:14px;min-height:22px;margin-top:8px}
+.head{border-top:2px solid var(--ink);padding-top:14px;margin-top:8px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start}
+.gid{font:600 clamp(26px,3.6vw,38px)/1.1 'Source Serif 4',Georgia,serif}
+.kpis{display:flex;flex-wrap:wrap;gap:18px 28px;margin:12px 0 4px}
+.kpi b{display:block;font:600 28px/1 'Source Serif 4',Georgia,serif}.kpi span{font-size:13px;color:var(--mut)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{font-weight:600;text-align:left;font-size:13px;color:var(--mut);border-bottom:1px solid var(--ink);padding:6px 8px;white-space:nowrap}
+td{border-bottom:1px solid var(--rule);padding:7px 8px;vertical-align:middle}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fam{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:baseline}
+.chip{display:inline-block;font-size:12px;font-weight:600;padding:1px 7px;border-radius:10px;white-space:nowrap}
+.major{background:var(--slate);color:var(--bg)}.minor{border:1px solid var(--slate);color:var(--slate)}.tied{background:var(--red);color:#fff}.none{color:var(--mut)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;overflow-wrap:anywhere}
+.bar{position:relative;height:10px;background:var(--bar);border-radius:2px;min-width:70px}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--slate);border-radius:2px}
+.lv{display:grid;grid-template-columns:repeat(6,14px);gap:2px}
+.lv i{display:block;height:14px;border-radius:2px;background:var(--bar);position:relative;overflow:hidden}
+.lv i b{position:absolute;inset:auto 0 0 0;background:var(--slate)}
+.lv i.na{background:transparent;border:1px dashed var(--rule)}
+tr.t{cursor:pointer}tr.t:hover td{background:var(--panel)}
+tr.t td:first-child::before{content:'▸';display:inline-block;width:14px;color:var(--mut)}
+tr.t.open td:first-child::before{content:'▾'}
+tr.sub>td{background:var(--panel);padding:10px 12px 14px}
+.sub table{background:var(--bg);font-size:13px}
+.legend{display:flex;flex-wrap:wrap;gap:10px 22px;font-size:13px;color:var(--mut);margin:10px 0}
+.legend .lv{display:inline-grid;vertical-align:middle;margin:0 4px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 6px}
+.filters button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.notes{columns:2 320px;column-gap:40px;font-size:15px}.notes p{break-inside:avoid}
+.notes h3{font:600 17px 'Source Serif 4',Georgia,serif;margin:0 0 4px}
+.empty{padding:28px;background:var(--panel);color:var(--mut);border-radius:6px}
+pre,.scroll{overflow-x:auto}
+@media(max-width:700px){.controls{grid-template-columns:minmax(0,1fr)}.head{grid-template-columns:minmax(0,1fr)}.toolbar{justify-content:flex-start}.hide-s{display:none}}
+@media(prefers-reduced-motion:no-preference){.bar i,.lv i b{transition:width .3s,height .3s}}
+</style>
+</head>
+<body>
+<div class="band">
+  <div class="tab">CNS orthology map</div>
+  <h1>Which crop copy kept the regulatory sequences of your gene?</h1>
+  <p class="lede">Pick a reference genome and a gene. For each of 16 genomes, protein homologs are ranked by the number of the reference gene's conserved noncoding sequences (CNSs) they retain, with the protein evidence beside them.</p>
+  <form class="controls" id="f" autocomplete="off">
+    <div><label for="ref">Reference genome</label>
+      <select id="ref"><option value="Athaliana">Arabidopsis thaliana</option><option value="Slycopersicum">Tomato (Solanum lycopersicum)</option><option value="Pvulgaris">Common bean (Phaseolus vulgaris)</option><option value="Bdistachyon">Brachypodium distachyon</option></select></div>
+    <div class="sugg"><label for="q">Gene ID or description</label>
+      <input id="q" type="search" placeholder="e.g. AT3G14440 or NCED" role="combobox" aria-expanded="false" aria-controls="list" spellcheck="false">
+      <ul id="list" role="listbox"></ul></div>
+    <div><button type="submit" id="go" style="width:100%">Show orthologs</button></div>
+  </form>
+  <div class="ex" id="ex">Examples:</div>
+  <div class="status" id="st" aria-live="polite">Loading the gene list…</div>
+  <div id="out"></div>
+</div>
+<div class="band" style="padding-top:0">
+  <div style="border-top:2px solid var(--ink);padding-top:18px">
+  <h2>How the ranking works</h2>
+  <div class="notes">
+    <p><b>Candidates.</b> Up to 25 DIAMOND protein homologs of the reference gene in each target genome.</p>
+    <p><b>Eligible CNSs.</b> The reference gene's CNSs (Conservatory atlas) at an age level shared by the two species, from family-level CNSs to those conserved across vascular plants. More distant targets share fewer, older CNSs.</p>
+    <p><b>CNS score.</b> Each CNS placement in the target genome goes to the nearest candidate within 100 kb; the score is the number of eligible CNSs a candidate retains.</p>
+    <p><b>Calls.</b> The top-scoring candidate is the major ortholog unless another scores within 5% of it (tied). Other candidates with a positive score are minor orthologs. Protein hits within 5% of the best bit score are marked as tied.</p>
+    <p><b>Retention strip.</b> Six cells per candidate, one per CNS age: family, order, rosids/asterids, eudicots, angiosperms, vascular plants. The fill is the share of eligible CNSs at that age that the candidate retains; dashed cells have none eligible.</p>
+    <p><b>Limits.</b> Calls need retained CNSs, assign CNSs by proximity (tandem copies can be confused) and depend on the reference. Use them as a first gene to test, alongside protein-based orthology.</p>
+  </div>
+  <p style="font-size:13px;color:var(--mut);margin-top:10px">Data: 64 comparisons (4 references × 16 genomes) from Mosquna and Efroni, “Regulatory sequence conservation identifies functional orthologs in crops” (in preparation). Gene descriptions for Arabidopsis, tomato and Brachypodium from PLAZA 5.0; common bean genes are searchable by ID only. Scores shown for candidates with retained CNSs and for the best protein hits.</p>
+  </div>
+</div>
+<script>
+{
+const SP={Athaliana:['A. thaliana','Brassicaceae'],BrapaFPsc:['Brassica rapa','Brassicaceae'],Boleraceacapitata:['Brassica oleracea','Brassicaceae'],Slycopersicum:['Tomato','Solanaceae'],Stuberosum:['Potato','Solanaceae'],Smelongena:['Eggplant','Solanaceae'],Cannuumglabriusculum:['Pepper','Solanaceae'],Pvulgaris:['Common bean','Fabaceae'],Vunguiculata_469:['Cowpea','Fabaceae'],Carietinum_492:['Chickpea','Fabaceae'],Psativum:['Pea','Fabaceae'],Bdistachyon:['Brachypodium','Poaceae'],Osativa:['Rice','Poaceae'],ZmB73NAM5:['Maize','Poaceae'],Sbicolor:['Sorghum','Poaceae'],Hvulgare_462:['Barley','Poaceae'],Sitalica:['Foxtail millet','Poaceae']};
+const FAMC={Brassicaceae:'#2e6f8e',Solanaceae:'#e3120b',Fabaceae:'#3f8f5a',Poaceae:'#c8930f'};
+const ORDER=['Athaliana','BrapaFPsc','Boleraceacapitata','Slycopersicum','Stuberosum','Smelongena','Cannuumglabriusculum','Pvulgaris','Vunguiculata_469','Carietinum_492','Psativum','Bdistachyon','Osativa','Sbicolor','ZmB73NAM5','Hvulgare_462','Sitalica'];
+const LVN=['Family','Order','Rosids/asterids','Eudicots','Angiosperms','Vascular plants'];
+const CODE={Athaliana:'At',Slycopersicum:'Sl',Pvulgaris:'Pv',Bdistachyon:'Bd'};
+const EX={Athaliana:[['AT3G14440','NCED3'],['AT3G57130','BOP1'],['AT3G24220','NCED6'],['AT1G78390','NCED9']],Slycopersicum:[['Solyc07g056570','NOTABILIS (NCED)'],['Solyc10g079460','BOP']],Pvulgaris:[['Phvul.005G051600','NCED'],['Phvul.001G124100','BOP']],Bdistachyon:[['Bradi4g01440','NCED'],['Bradi2g60710','BOP']]};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const h=s=>{let x=0;for(const ch of s)x=(Math.imul(x,31)+ch.charCodeAt(0))>>>0;return x%8};
+const cache={};let genes=[],desc={},cur=null,famFilter='all';
+async function gz(url){
+  const r=await fetch(url);if(!r.ok)throw new Error(url+' '+r.status);
+  const b=new Uint8Array(await r.arrayBuffer());
+  if(b[0]===0x1f&&b[1]===0x8b)return await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  return new TextDecoder().decode(b);
+}
+async function loadGenes(ref){
+  $('st').textContent='Loading the gene list…';
+  const key='g:'+ref; if(!cache[key]){const t=await gz(`data/${ref}/genes.tsv.gz`);const g=[],d={};for(const l of t.split('\n')){if(!l)continue;const i=l.indexOf('\t');const id=i<0?l:l.slice(0,i);g.push(id);d[id]=i<0?'':l.slice(i+1)}cache[key]=[g,d]}
+  [genes,desc]=cache[key]; $('st').textContent=`${genes.length.toLocaleString()} reference genes. Type an ID or part of a description.`;
+  $('ex').innerHTML='Examples: '+(EX[ref]||[]).map(([g,l])=>`<button type="button" data-g="${esc(g)}">${esc(l)} <span class="mono">${esc(g)}</span></button>`).join('');
+}
+function suggest(){
+  const q=$('q').value.trim().toLowerCase(),L=$('list');
+  if(q.length<2){L.style.display='none';$('q').setAttribute('aria-expanded','false');return}
+  const out=[];for(const g of genes){if(g.toLowerCase().startsWith(q)){out.push(g);if(out.length>=12)break}}
+  if(out.length<12)for(const g of genes){if(out.length>=12)break;if(!out.includes(g)&&(g.toLowerCase().includes(q)||(desc[g]||'').toLowerCase().includes(q)))out.push(g)}
+  L.innerHTML=out.map((g,i)=>`<li role="option" id="o${i}" data-g="${esc(g)}"><b class="mono">${esc(g)}</b> <span>${esc((desc[g]||'').slice(0,90))}</span></li>`).join('')||'<li>No match</li>';
+  L.style.display='block';$('q').setAttribute('aria-expanded','true');sel=-1;
+}
+let sel=-1;
+async function show(ref,g){
+  $('list').style.display='none';
+  if(!genes.includes(g)){$('out').innerHTML=`<div class="empty">No reference gene <span class="mono">${esc(g)}</span> in ${esc(SP[ref][0])}.</div>`;return}
+  $('st').textContent='Loading orthology calls…';
+  const s=h(g),key=`s:${ref}:${s}`;
+  try{if(!cache[key])cache[key]=await gz(`data/${ref}/s${s}.tsv.gz`)}catch(e){$('st').textContent='Could not load the data file.';return}
+  const T={};
+  for(const l of cache[key].split('\n')){
+    if(!l||l.split('\t',2)[1]!==g)continue;const f=l.split('\t');
+    if(f[0]==='G')T[f[2]]={tgt:f[2],call:f[3],n:+f[4],elig:+f[5],el:f[6]?f[6].split(',').map(Number):null,maj:f[7],margin:f[8],c:[]};
+    else T[f[2]]?.c.push({id:f[3],s:+f[4],b:+f[5],pid:f[6],ret:f[7]?f[7].split(',').map(Number):null,st:f[8],ph:f[9]});
+  }
+  cur={ref,g,T};location.hash=CODE[ref]+'-'+g.replace(/\./g,'-');
+  render();$('st').textContent='';
+}
+function lvStrip(ret,el){
+  return `<span class="lv" aria-hidden="true">${LVN.map((n,i)=>{const e=el?el[i]:0,r=ret?ret[i]:0;return e?`<i title="${n}: ${r}/${e}"><b style="height:${Math.round(100*r/e)}%"></b></i>`:`<i class="na" title="${n}: none eligible"></i>`}).join('')}</span>`;
+}
+const chip=st=>st?`<span class="chip ${st}">${st}</span>`:'';
+const fam=t=>`<span class="fam" style="background:${FAMC[SP[t][1]]}"></span>`;
+function render(){
+  const {ref,g,T}=cur;const fam0=SP[ref][1];
+  let tg=ORDER.filter(t=>t!==ref&&T[t]);
+  if(famFilter==='within')tg=tg.filter(t=>SP[t][1]===fam0);if(famFilter==='between')tg=tg.filter(t=>SP[t][1]!==fam0);
+  const all=ORDER.filter(t=>t!==ref);
+  const res=all.filter(t=>T[t]&&T[t].call==='resolved').length,tie=all.filter(t=>T[t]&&T[t].call==='unresolved').length;
+  const agree=all.filter(t=>{const x=T[t];if(!x||x.call!=='resolved')return false;const m=x.c.find(c=>c.id===x.maj);return m&&m.ph}).length;
+  const rows=tg.map(t=>{const x=T[t];const m=x.c.find(c=>c.id===x.maj)||x.c.find(c=>c.st==='tied');const ph=x.c.filter(c=>c.ph);const top=x.c.length?Math.max(...x.c.map(c=>c.s)):0;
+    const lead=x.call==='resolved'?`<span class="mono">${esc(x.maj)}</span>`:(x.call==='unresolved'?x.c.filter(c=>c.st==='tied').map(c=>`<span class="mono">${esc(c.id)}</span>`).join(', '):'<span class="none">—</span>');
+    const callTxt=x.call==='resolved'?chip('major'):x.call==='unresolved'?chip('tied'):`<span class="none">${esc(x.call)}</span>`;
+    const pb=ph.map(c=>`<span class="mono">${esc(c.id)}</span>`).join(', ');
+    const same=x.call==='resolved'&&m&&m.ph?'yes':(x.call==='resolved'?'no':'');
+    return `<tr class="t" data-t="${t}" tabindex="0" aria-expanded="false"><td>${fam(t)}${esc(SP[t][0])}</td><td>${callTxt}</td><td>${lead}</td><td class="n">${x.call==='resolved'||x.call==='unresolved'?`${top}/${x.elig}`:(x.elig?`0/${x.elig}`:'0')}</td><td class="hide-s">${lvStrip(m?m.ret:null,x.el)}</td><td>${pb||'<span class="none">—</span>'}</td><td class="n hide-s">${same}</td><td class="n">${x.n}</td></tr>`}).join('');
+  $('out').innerHTML=`<div class="head"><div><div class="gid">${esc(g)}</div><p style="margin:4px 0 0">${esc(desc[g]||'No description')}</p>
+   <div class="kpis"><div class="kpi"><b>${res}</b><span>genomes with a major ortholog</span></div><div class="kpi"><b>${tie}</b><span>with tied leaders</span></div><div class="kpi"><b>${agree}</b><span>majors that are also a best protein hit</span></div></div></div>
+   <div class="toolbar"><button type="button" id="cp">Copy table (TSV)</button></div></div>
+   <div class="filters" role="group" aria-label="Target genomes">${[['all','All genomes'],['within','Same family ('+fam0+')'],['between','Other families']].map(([k,l])=>`<button type="button" data-f="${k}" aria-pressed="${famFilter===k}">${l}</button>`).join('')}</div>
+   <div class="legend"><span>${chip('major')} top CNS score, clear lead</span><span>${chip('tied')} leaders within 5%</span><span>${chip('minor')} other copies with CNSs</span><span>Retention strip: ${lvStrip([1,1,1,1,1,1],[2,2,2,2,2,2])} family → vascular plants</span></div>
+   <div class="scroll"><table class="stack"><thead><tr><th>Target genome</th><th>CNS call</th><th>CNS ortholog(s)</th><th class="n">Score / eligible</th><th class="hide-s">Retention</th><th>Best protein hit(s)</th><th class="n hide-s">Agree</th><th class="n">Homologs</th></tr></thead><tbody>${rows||'<tr><td colspan="8">No protein homologs in these genomes.</td></tr>'}</tbody></table></div>
+   <p style="font-size:13px;color:var(--mut);margin-top:8px">Click a genome to see every ranked copy. Score / eligible is the top candidate's retained CNSs over the CNSs of ${esc(g)} old enough to be shared with that genome.</p>`;
+}
+function detail(tr){
+  const t=tr.dataset.t,x=cur.T[t];const open=tr.classList.toggle('open');tr.setAttribute('aria-expanded',open);
+  const nx=tr.nextElementSibling;if(nx&&nx.classList.contains('sub')){nx.remove();if(!open)return}
+  if(!open)return;
+  const el=x.el;const rows=x.c.map((c,i)=>`<tr><td class="n">${i+1}</td><td class="mono">${esc(c.id)}</td><td>${chip(c.st)}</td><td class="n">${c.s}${x.elig?' / '+x.elig:''}</td><td style="width:22%"><div class="bar"><i style="width:${x.elig?Math.round(100*c.s/x.elig):0}%"></i></div></td><td>${lvStrip(c.ret,el)}</td><td class="n">${c.b.toFixed(3)}</td><td class="n">${esc(c.pid)}%</td><td>${c.ph==='best'?'best':c.ph==='tie'?'tied best':''}</td></tr>`).join('');
+  const lv=el?`<p style="font-size:13px;margin:8px 0 0">Eligible CNSs by age: ${LVN.map((n,i)=>`${n} ${el[i]}`).join(' · ')}.</p>`:'';
+  const sub=document.createElement('tr');sub.className='sub';
+  sub.innerHTML=`<td colspan="8"><div class="scroll"><table class="stack"><thead><tr><th class="n">Rank</th><th>Candidate</th><th>CNS status</th><th class="n">CNS score</th><th>Share retained</th><th>Retention by age</th><th class="n">Protein score</th><th class="n">Identity</th><th>Protein</th></tr></thead><tbody>${rows}</tbody></table></div>${lv}<p style="font-size:13px;color:var(--mut);margin:4px 0 0">${x.n} protein homologs searched; shown are copies with retained CNSs and the best protein hits. Protein score is the bit score normalized to the reference's self-score.${x.call==='resolved'&&x.margin?` Lead over the runner-up: ${Math.round(100*+x.margin)}%.`:''}</p></td>`;
+  tr.after(sub);
+}
+function tsv(){
+  const {ref,g,T}=cur;const L=[['reference','gene','target','call','candidate','cns_status','cns_score','eligible','protein_norm_bitscore','identity','protein','retained_by_age'].join('\t')];
+  for(const t of ORDER){const x=T[t];if(!x)continue;for(const c of x.c)L.push([ref,g,t,x.call,c.id,c.st,c.s,x.elig,c.b,c.pid,c.ph,c.ret?c.ret.join(','):''].join('\t'))}
+  return L.join('\n');
+}
+$('q').addEventListener('input',suggest);
+$('q').addEventListener('keydown',e=>{const L=[...$('list').querySelectorAll('li[data-g]')];if(!L.length)return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();sel=(sel+(e.key==='ArrowDown'?1:-1)+L.length)%L.length;L.forEach((li,i)=>li.setAttribute('aria-selected',i===sel));$('q').setAttribute('aria-activedescendant','o'+sel)}
+  else if(e.key==='Enter'&&sel>=0){e.preventDefault();$('q').value=L[sel].dataset.g;show($('ref').value,L[sel].dataset.g)}
+  else if(e.key==='Escape')$('list').style.display='none'});
+$('list').addEventListener('click',e=>{const li=e.target.closest('li[data-g]');if(li){$('q').value=li.dataset.g;show($('ref').value,li.dataset.g)}});
+document.addEventListener('click',e=>{if(!e.target.closest('.sugg'))$('list').style.display='none'});
+$('f').addEventListener('submit',e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;const ex=genes.find(g=>g.toLowerCase()===q.toLowerCase());
+  if(ex)show($('ref').value,ex);else{const m=genes.find(g=>(desc[g]||'').toLowerCase().includes(q.toLowerCase())||g.toLowerCase().includes(q.toLowerCase()));if(m){$('q').value=m;show($('ref').value,m)}else $('out').innerHTML=`<div class="empty">No gene matches “${esc(q)}”.</div>`}});
+$('ref').addEventListener('change',async()=>{$('out').innerHTML='';$('q').value='';await loadGenes($('ref').value)});
+$('ex').addEventListener('click',e=>{const b=e.target.closest('button[data-g]');if(b){$('q').value=b.dataset.g;show($('ref').value,b.dataset.g)}});
+$('out').addEventListener('click',async e=>{const f=e.target.closest('button[data-f]');if(f){famFilter=f.dataset.f;render();return}
+  if(e.target.closest('#cp')){try{await navigator.clipboard.writeText(tsv());e.target.textContent='Copied'}catch(_){e.target.textContent='Copy blocked'}setTimeout(()=>{const b=$('cp');if(b)b.textContent='Copy table (TSV)'},1600);return}
+  const tr=e.target.closest('tr.t');if(tr)detail(tr)});
+$('out').addEventListener('keydown',e=>{const tr=e.target.closest('tr.t');if(tr&&(e.key==='Enter'||e.key===' ')){e.preventDefault();detail(tr)}});
+async function fromHash(){
+  const m=location.hash.slice(1).match(/^(At|Sl|Pv|Bd)-(.+)$/);if(!m)return false;
+  const ref=Object.keys(CODE).find(k=>CODE[k]===m[1]);let g=m[2];
+  $('ref').value=ref;await loadGenes(ref);if(!genes.includes(g))g=g.replace(/-/g,'.');$('q').value=g;await show(ref,g);return true;
+}
+(async()=>{try{if(!await fromHash()){await loadGenes('Athaliana');$('q').value='AT3G14440';await show('Athaliana','AT3G14440')}}catch(e){$('st').textContent='Could not load data: '+e.message}})();
+window.addEventListener('hashchange',()=>{if(cur&&location.hash.slice(1)===CODE[cur.ref]+'-'+cur.g.replace(/\./g,'-'))return;fromHash()});
+}
+</script>
+</body>
+</html>
