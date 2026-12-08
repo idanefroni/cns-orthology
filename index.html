@@ -83,7 +83,7 @@ dialog#mapdlg::backdrop{background:#0008}
 #msvg .cns{cursor:pointer}#msvg .cns:hover{stroke:var(--ink);stroke-width:1.5}
 #msvg .lnk{cursor:pointer;fill:none}#msvg .lnk:hover{stroke-width:3;opacity:1}
 #msvg .sel{stroke:var(--red)!important;stroke-width:2.5!important;opacity:1!important}
-.minfo{padding:12px 18px 16px;border-top:1px solid var(--rule);font-size:14px;min-height:96px}
+.minfo{padding:12px 18px 16px;border-top:1px solid var(--rule);font-size:14px;min-height:96px;max-height:42vh;overflow-y:auto}
 .minfo .seq{font-family:ui-monospace,Menlo,monospace;font-size:12px;overflow-wrap:anywhere;background:var(--panel);padding:6px 8px;border-radius:4px;margin:3px 0 8px}
 .mleg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--mut);padding:0 18px 10px}
 .mleg i{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin-right:4px}
@@ -124,6 +124,7 @@ dialog#mapdlg::backdrop{background:#0008}
     <p><b>Calls.</b> The top-scoring candidate is the major ortholog unless another scores within 5% of it (tied). Other candidates with a positive score are minor orthologs. Protein hits within 5% of the best bit score are marked as tied.</p>
     <p><b>Retention strip.</b> Six cells per candidate, one per CNS age: family, order, rosids/asterids, eudicots, angiosperms, vascular plants. The fill is the share of eligible CNSs at that age that the candidate retains; dashed cells have none eligible.</p>
     <p><b>CNS map.</b> The ⤢ Map button next to a candidate opens both loci with the retained CNSs linked, colored by age. Scroll to zoom, drag to pan, and click a CNS for its Conservatory name, coordinates and sequence (as aligned by Conservatory; gaps are removed in the FASTA copy).</p>
+    <p><b>Gene map and binding sites.</b> ⤢ Gene map shows the selected gene with all its Conservatory CNSs. Clicking any CNS also lists predicted transcription-factor binding sites from the JASPAR plant motif collection; when two copies are shown, motifs predicted in both are starred.</p>
     <p><b>Limits.</b> Calls need retained CNSs, assign CNSs by proximity (tandem copies can be confused) and depend on the reference. Use them as a first gene to test, alongside protein-based orthology.</p>
   </div>
   <p style="font-size:13px;color:var(--mut);margin-top:10px">Data: 185 comparisons (5 references × 37 genomes) from Mosquna and Efroni, “Regulatory sequence conservation identifies functional orthologs in crops” (in preparation). Gene descriptions for Arabidopsis, tomato and Brachypodium from PLAZA 5.0 and for lettuce from NCBI RefSeq; common bean genes are searchable by ID only. Lettuce and other NCBI-annotated genomes use protein accessions as gene IDs (one isoform per gene). Scores shown for candidates with retained CNSs and for the best protein hits.</p>
@@ -205,7 +206,7 @@ function render(){
     return `<tr class="t" data-t="${t}" tabindex="0" aria-expanded="false"><td>${fam(t)}${esc(SP[t][0])}<br><span style="font-size:12px;color:var(--mut);padding-left:15px">${SP[t][1]}</span></td><td>${callTxt}</td><td>${lead}</td><td class="n">${x.call==='resolved'||x.call==='unresolved'?`${top}/${x.elig}`:(x.elig?`0/${x.elig}`:'0')}</td><td class="hide-s">${lvStrip(m?m.ret:null,x.el)}</td><td>${pb||'<span class="none">—</span>'}</td><td class="n hide-s">${same}</td><td class="n">${x.n}</td></tr>`}).join('');
   $('out').innerHTML=`<div class="head"><div><div class="gid">${esc(g)}</div><p style="margin:4px 0 0">${esc(desc[g]||'No description')}</p>
    <div class="kpis"><div class="kpi"><b>${res}</b><span>genomes with a major ortholog</span></div><div class="kpi"><b>${tie}</b><span>with tied leaders</span></div><div class="kpi"><b>${agree}</b><span>majors that are also a best protein hit</span></div></div></div>
-   <div class="toolbar"><button type="button" id="cp">Copy table (TSV)</button></div></div>
+   <div class="toolbar"><button type="button" id="gmap" title="Browse this gene and all its CNSs">⤢ Gene map</button><button type="button" id="cp">Copy table (TSV)</button></div></div>
    <div class="filters" role="group" aria-label="Target genomes">${[['all','All genomes'],['within','Same family ('+fam0+')'],['between','Other families']].map(([k,l])=>`<button type="button" data-f="${k}" aria-pressed="${famFilter===k}">${l}</button>`).join('')}<select id="famsel" aria-label="Show one family" style="width:auto;min-height:44px"><option value="">One family…</option>${[...new Set(Object.values(SP).map(v=>v[1]))].map(f=>`<option ${famFilter===f?'selected':''}>${f}</option>`).join('')}</select></div>
    <div class="legend"><span>${chip('major')} top CNS score, clear lead</span><span>${chip('tied')} leaders within 5%</span><span>${chip('minor')} other copies with CNSs</span><span>Retention strip: ${lvStrip([1,1,1,1,1,1],[2,2,2,2,2,2])} family → vascular plants</span></div>
    <div class="scroll"><table class="stack"><thead><tr><th>Target genome</th><th>CNS call</th><th>CNS ortholog(s)</th><th class="n">Score / eligible</th><th class="hide-s">Retention</th><th>Best protein hit(s)</th><th class="n hide-s">Agree</th><th class="n">Homologs</th></tr></thead><tbody>${rows||'<tr><td colspan="8">No protein homologs in these genomes.</td></tr>'}</tbody></table></div>
@@ -248,13 +249,49 @@ async function openMap(t,cand){
   const rg={ch:D.g[0],s:+D.g[1],e:+D.g[2],st:D.g[3]},og={ch:tg[0],s:+tg[1],e:+tg[2],st:tg[3]};
   const dom=(g,xs)=>{let a=g.s,b=g.e;for(const x of xs){if(x.ch!==g.ch)continue;a=Math.min(a,x.s);b=Math.max(b,x.e)}const pad=Math.max(500,(b-a)*.06);return [a-pad,b+pad]};
   M={t,cand,C,P,rg,og,sel:null,dom:[dom(rg,C.filter(c=>c.used)),dom(og,P)]};M.view=M.dom.map(d=>d.slice());
+  for(const id of ['mflip','mlink','mall'])$(id).closest('label').style.display='';
   $('mflip').checked=rg.st!==og.st;
   $('mtitle').innerHTML=`<span class="mono">${esc(cur.g)}</span> (${esc(SP[cur.ref][0])}) ↔ <span class="mono">${esc(cand)}</span> (${esc(SP[t][0])})`;
   $('mleg').innerHTML=LVN.map((n,i)=>`<span><i style="background:${LVC[i]}"></i>${n}</span>`).join('')+`<span><i style="background:var(--bar)"></i>not retained / not eligible</span><span>${P.length} placements of ${used.size} retained CNSs</span>`;
   $('minfo').textContent='Scroll over a track to zoom, drag to pan. Click a CNS or a connecting line for its name, coordinates and sequence.';
   drawMap();
 }
+async function openGeneMap(){
+  const dlg=$('mapdlg');$('mtitle').textContent='Loading gene map…';$('minfo').textContent='';dlg.showModal();
+  let D;try{D=await geneMap(cur.ref,cur.g)}catch(e){$('mtitle').textContent='Could not load the map ('+e.message+')';return}
+  const C=D.c.map((c,i)=>({i,id:c[0],lv:c[1],ch:c[2],s:c[3],e:c[3]+Math.max(1,ug(c[5]).length)-1,rel:c[4],seq:c[5],used:true}));
+  const rg={ch:D.g[0],s:+D.g[1],e:+D.g[2],st:D.g[3]};
+  let a=rg.s,b=rg.e;for(const c of C){if(c.ch!==rg.ch)continue;a=Math.min(a,c.s);b=Math.max(b,c.e)}const pad=Math.max(500,(b-a)*.06);
+  M={mode:'gene',C,P:[],rg,sel:null,dom:[[a-pad,b+pad]]};M.view=M.dom.map(d=>d.slice());
+  $('mtitle').innerHTML=`<span class="mono">${esc(cur.g)}</span> (${esc(SP[cur.ref][0])}) · ${C.length} CNSs`;
+  const nl=C.filter(c=>c.lv<0).length;
+  $('mleg').innerHTML=LVN.map((n,i)=>`<span><i style="background:${LVC[i]}"></i>${n} (${C.filter(c=>c.lv===i).length})</span>`).join('')+(nl?`<span><i style="background:#999"></i>other (${nl})</span>`:'')+`<span>Bars below the axis stack overlapping CNSs</span>`;
+  $('minfo').textContent='Scroll to zoom, drag to pan. Click a CNS for its name, coordinates, sequence and predicted transcription-factor binding sites.';
+  for(const id of ['mflip','mlink'])$(id).closest('label').style.display='none';$('mall').closest('label').style.display='none';
+  drawMap();
+}
+function drawGene(){
+  const svg=$('msvg');const W=svg.clientWidth||1100,H=360,L=150,Rm=24,y=110;
+  const sx=v=>{const [a,b]=M.view[0];return L+(v-a)/(b-a)*(W-L-Rm)};
+  const [va,vb]=M.view[0];const out=[],lab=[];const g=M.rg;
+  lab.push(`<text class="lab" x="8" y="${y-2}">${esc(SP[cur.ref][0])}</text>`,`<text x="8" y="${y+14}">${esc(g.ch)}</text>`);
+  out.push(`<line x1="${L}" x2="${W-Rm}" y1="${y}" y2="${y}" stroke="var(--rule)" stroke-width="2"/>`);
+  const span=vb-va;const step=Math.pow(10,Math.floor(Math.log10(span/4)));const st=span/step>20?step*5:span/step>8?step*2:step;
+  for(let v=Math.ceil(va/st)*st;v<=vb;v+=st){const x=sx(v);out.push(`<line x1="${x}" x2="${x}" y1="${y-32}" y2="${y-38}" stroke="var(--mut)"/><text x="${x}" y="${y-42}" text-anchor="middle">${v>=1e6?(v/1e6).toFixed(st<1e4?3:2)+' Mb':(v/1e3).toFixed(st<1e3?1:0)+' kb'}</text>`)}
+  const x1=sx(g.s),x2=sx(g.e);const right=g.st==='+';
+  out.push(`<rect x="${x1}" y="${y-9}" width="${Math.max(2,x2-x1)}" height="18" rx="3" fill="var(--ink)" opacity=".85"/>`);
+  const ax=right?x2:x1,d=right?8:-8;out.push(`<path d="M${ax} ${y-9} L${ax+d} ${y} L${ax} ${y+9}Z" fill="var(--ink)"/>`);
+  const lx=Math.min(Math.max((Math.max(x1,L)+Math.min(x2,W-Rm))/2,L+40),W-Rm-40);out.push(`<text class="lab" x="${lx}" y="${y-15}" text-anchor="middle">${esc(cur.g)}</text>`);
+  const lanes=[];
+  for(const c of [...M.C].sort((p,q)=>p.s-q.s)){if(c.ch!==g.ch||c.e<va||c.s>vb)continue;const a=Math.min(sx(c.s),sx(c.e))-1,w=Math.max(3,Math.abs(sx(c.e)-sx(c.s))+2);
+    let k=lanes.findIndex(e=>e<a-2);if(k<0){k=lanes.length;lanes.push(0)}lanes[k]=a+w;if(k>12)continue;
+    const sel=M.sel&&M.sel.c===c.i;out.push(`<rect class="cns${sel?' sel':''}" data-c="${c.i}" x="${a}" y="${y+16+k*15}" width="${w}" height="12" fill="${LVC[c.lv]||'#999'}"/>`)}
+  const off=M.C.filter(c=>c.ch!==g.ch).length;if(off)lab.push(`<text x="8" y="${H-4}">${off} CNS(s) on another sequence are not drawn.</text>`);
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  svg.innerHTML=`<defs><clipPath id="mclip"><rect x="${L-4}" y="0" width="${W-L-Rm+8}" height="${H}"/></clipPath></defs>`+lab.join('')+`<g clip-path="url(#mclip)">${out.join('')}</g>`;
+}
 function drawMap(){
+  if(M&&M.mode==='gene')return drawGene();
   if(!M)return;const svg=$('msvg');const W=svg.clientWidth||1100,H=360,L=150,Rm=24,y0=78,y1=268;
   const flip=$('mflip').checked,all=$('mall').checked;
   const sx=(k,v)=>{const [a,b]=M.view[k];let f=(v-a)/(b-a);if(k===1&&flip)f=1-f;return L+f*(W-L-Rm)};
@@ -286,15 +323,48 @@ function drawMap(){
   svg.innerHTML=`<defs><clipPath id="mclip"><rect x="${L-4}" y="0" width="${W-L-Rm+8}" height="${H}"/></clipPath></defs>`+lab.join('')+`<g clip-path="url(#mclip)">${rest.join('')}</g>`;
 }
 function zoomTrack(k,f,cx){const [a,b]=M.view[k];const c=cx??(a+b)/2;let na=c-(c-a)*f,nb=c+(b-c)*f;if(nb-na<60){const m=(na+nb)/2;na=m-30;nb=m+30}M.view[k]=[na,nb]}
-function xToCoord(k,x){const svg=$('msvg');const W=svg.clientWidth||1100,L=150,Rm=24;let f=(x-L)/(W-L-Rm);if(k===1&&$('mflip').checked)f=1-f;const [a,b]=M.view[k];return a+f*(b-a)}
+function xToCoord(k,x){const svg=$('msvg');const W=svg.clientWidth||1100,L=150,Rm=24;let f=(x-L)/(W-L-Rm);if(k===1&&M.mode!=='gene'&&$('mflip').checked)f=1-f;const [a,b]=M.view[k];return a+f*(b-a)}
+let JASPAR=null;
+async function jaspar(){if(!JASPAR){const r=await fetch('data/jaspar_plants.json');const j=await r.json();JASPAR={rel:j.release,m:j.m.filter(m=>m[3].length>=6).map(m=>{const P=m[3];let mn=0,mx=0;for(const r of P){mn+=Math.min(...r);mx+=Math.max(...r)}return {id:m[0],name:m[1],fam:m[2],P,mn,mx}})}}return JASPAR}
+const BI={A:0,C:1,G:2,T:3};
+function scanTF(seq,thr){
+  const s=ug(seq).toUpperCase();const hits=[];if(!JASPAR)return hits;
+  for(const m of JASPAR.m){const L=m.P.length;if(s.length<L)continue;
+    for(let i=0;i+L<=s.length;i++){let f=0,r=0,ok=true;
+      for(let j=0;j<L;j++){const b=BI[s[i+j]],c=BI[s[i+L-1-j]];if(b==null||c==null){ok=false;break}f+=m.P[j][b];r+=m.P[j][3-c]}
+      if(!ok)continue;const rf=(f-m.mn)/(m.mx-m.mn),rr=(r-m.mn)/(m.mx-m.mn);const best=Math.max(rf,rr);
+      if(best>=thr)hits.push({m,pos:i,end:i+L,st:rf>=rr?'+':'−',sc:best,site:s.slice(i,i+L)})}}
+  // keep the best hit per TF name and position
+  const k=new Map();for(const h of hits){const key=h.m.name+'@'+h.pos;if(!k.has(key)||k.get(key).sc<h.sc)k.set(key,h)}
+  return [...k.values()].sort((a,b)=>b.sc-a.sc);
+}
+function markSeq(seq,hits){const s=ug(seq);const cov=new Array(s.length).fill(0);for(const h of hits)for(let i=h.pos;i<h.end;i++)cov[i]++;
+  let o='';for(let i=0;i<s.length;i++)o+=cov[i]?`<mark style="background:color-mix(in srgb,var(--red) ${Math.min(60,15+cov[i]*8)}%,transparent);color:inherit;padding:0">${s[i]}</mark>`:s[i];return o}
+let TFTHR=0.95;
+async function tfPanel(el,seqs){
+  el.innerHTML='<p style="font-size:13px;color:var(--mut)">Scanning JASPAR plant motifs…</p>';
+  try{await jaspar()}catch(e){el.innerHTML='<p>Could not load the motif collection.</p>';return}
+  const draw=()=>{
+    const res=seqs.map(q=>({...q,hits:scanTF(q.seq,TFTHR)}));
+    const names=res.map(r=>new Set(r.hits.map(h=>h.m.name)));
+    const shared=res.length>1?new Set([...names[0]].filter(n=>names.slice(1).some(S=>S.has(n)))):null;
+    el.innerHTML=`<div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:4px 0 6px"><b>Predicted transcription-factor binding sites</b>
+      <label style="font-size:13px;display:inline-flex;gap:6px;align-items:center;margin:0">Minimum relative score <select id="tfthr" style="width:auto;min-height:30px;padding:2px 6px;font-size:13px">${[0.85,0.9,0.95,0.98].map(v=>`<option value="${v}" ${v===TFTHR?'selected':''}>${Math.round(v*100)}%</option>`).join('')}</select></label>
+      <span style="font-size:12px;color:var(--mut)">${JASPAR.m.length} plant motifs, ${esc(JASPAR.rel)} CORE (≥6 bp)${shared?'; ★ = motif also predicted in the other copy':''}</span></div>`+
+      res.map((r,ri)=>`<div style="margin:4px 0 10px"><b>${esc(r.label)}</b> · ${r.hits.length} site(s)<div class="seq">${markSeq(r.seq,r.hits)}</div>${r.hits.length?`<div class="scroll" style="max-height:220px;overflow-y:auto"><table style="font-size:12px"><thead><tr><th>TF</th><th>Family</th><th>Matrix</th><th class="n">Position</th><th>Strand</th><th>Site</th><th class="n">Score</th></tr></thead><tbody>${r.hits.map(h=>`<tr><td>${shared&&shared.has(h.m.name)?'★ ':''}${esc(h.m.name)}</td><td>${esc(h.m.fam)}</td><td><a href="https://jaspar.elixir.no/matrix/${esc(h.m.id)}/" target="_blank" rel="noopener">${esc(h.m.id)}</a></td><td class="n">${h.pos+1}–${h.end}</td><td>${h.st}</td><td class="mono">${esc(h.site)}</td><td class="n">${Math.round(h.sc*100)}%</td></tr>`).join('')}</tbody></table></div>`:''}</div>`).join('')+
+      `<p style="font-size:12px;color:var(--mut);margin:0">Sites are matches of JASPAR position weight matrices (log-odds against a uniform background) scored relative to each matrix's best possible match. They are predictions only; short CNSs match many motifs by chance, so treat them as candidates for testing.</p>`;
+    el.querySelector('#tfthr').onchange=e=>{TFTHR=+e.target.value;draw()};
+  };draw();
+}
 function cnsInfo(sel){
   M.sel=sel;drawMap();let c,p;
   if(sel.p!=null){p=M.P[sel.p];c=M.C[p.ci]}else c=M.C[sel.c];
   const pls=M.P.filter(q=>q.ci===c.i);
-  $('minfo').innerHTML=`<b class="mono">${esc(c.id)}</b> · ${LVN[c.lv]??'unclassified'}-level CNS ${c.used?'':'(not retained near this candidate)'}<br>
+  $('minfo').innerHTML=`<b class="mono">${esc(c.id)}</b> · ${LVN[c.lv]??'unclassified'}-level CNS ${c.used||M.mode==='gene'?'':'(not retained near this candidate)'}<br>
    <b>${esc(SP[cur.ref][0])}</b> ${esc(c.ch)}:${c.s.toLocaleString()}–${c.e.toLocaleString()} (${c.rel>0?'+':''}${c.rel.toLocaleString()} bp from ${esc(cur.g)})<div class="seq">${esc(c.seq)}</div>
    ${(p?[p]:pls).map(q=>`<b>${esc(SP[M.t][0])}</b> ${esc(q.ch)}:${q.s.toLocaleString()}–${q.e.toLocaleString()} (near ${esc(M.cand)})<div class="seq">${esc(q.seq)}</div>`).join('')}
-   <button type="button" id="mcopy" style="min-height:32px;font-size:13px">Copy as FASTA</button>`;
+   <button type="button" id="mcopy" style="min-height:32px;font-size:13px">Copy as FASTA</button><div id="tfbox" style="margin-top:10px"></div>`;
+  tfPanel($('tfbox'),[{label:`${SP[cur.ref][0]} ${c.id}`,seq:c.seq}].concat(M.mode==='gene'?[]:(p?[p]:pls).map(q=>({label:`${SP[M.t][0]} copy near ${M.cand}`,seq:q.seq}))));
   $('mcopy').onclick=async e=>{const fa=`>${c.id} ${SP[cur.ref][0]} ${c.ch}:${c.s}-${c.e}\n${ug(c.seq)}\n`+(p?[p]:pls).map(q=>`>${c.id} ${SP[M.t][0]} ${q.ch}:${q.s}-${q.e}\n${ug(q.seq)}\n`).join('');try{await navigator.clipboard.writeText(fa);e.target.textContent='Copied'}catch(_){e.target.textContent='Copy blocked'}};
 }
 {
@@ -302,13 +372,13 @@ function cnsInfo(sel){
   const trackAt=y=>{const r=svg.getBoundingClientRect();return (y-r.top)*(360/r.height)<175?0:1};
   const pxScale=()=>{const r=svg.getBoundingClientRect();return (svg.clientWidth||1100)/r.width};
   svg.addEventListener('wheel',e=>{if(!M)return;e.preventDefault();const k=trackAt(e.clientY);const r=svg.getBoundingClientRect();const x=(e.clientX-r.left)*pxScale();
-    const f=e.deltaY>0?1.25:0.8;const ks=$('mlink').checked?[0,1]:[k];for(const kk of ks)zoomTrack(kk,f,kk===k?xToCoord(k,x):undefined);drawMap()},{passive:false});
+    const f=e.deltaY>0?1.25:0.8;const ks=M.mode==='gene'?[0]:$('mlink').checked?[0,1]:[k];for(const kk of ks)zoomTrack(kk,f,kk===(M.mode==='gene'?0:k)?xToCoord(M.mode==='gene'?0:k,x):undefined);drawMap()},{passive:false});
   svg.addEventListener('pointerdown',e=>{if(!M)return;const t=e.target;if(t.dataset.c!=null||t.dataset.p!=null){cnsInfo(t.dataset.p!=null?{p:+t.dataset.p}:{c:+t.dataset.c});return}
-    drag={x:e.clientX,k:trackAt(e.clientY),v:M.view.map(v=>v.slice())};svg.classList.add('drag');svg.setPointerCapture(e.pointerId)});
+    drag={x:e.clientX,k:M.mode==='gene'?0:trackAt(e.clientY),v:M.view.map(v=>v.slice())};svg.classList.add('drag');svg.setPointerCapture(e.pointerId)});
   svg.addEventListener('pointermove',e=>{if(!drag)return;const r=svg.getBoundingClientRect();const dx=(e.clientX-drag.x)*pxScale();const W=svg.clientWidth||1100;
-    const ks=$('mlink').checked?[0,1]:[drag.k];for(const k of ks){const [a,b]=drag.v[k];let d=-dx/(W-174)*(b-a);if(k===1&&$('mflip').checked)d=-d;M.view[k]=[a+d,b+d]}drawMap()});
+    const ks=M.mode==='gene'?[0]:$('mlink').checked?[0,1]:[drag.k];for(const k of ks){const [a,b]=drag.v[k];let d=-dx/(W-174)*(b-a);if(k===1&&$('mflip').checked)d=-d;M.view[k]=[a+d,b+d]}drawMap()});
   const end=()=>{drag=null;svg.classList.remove('drag')};svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);
-  document.querySelector('#mapdlg .mctl').addEventListener('click',e=>{const z=e.target.dataset.z;if(!z||!M)return;if(z==='reset')M.view=M.dom.map(d=>d.slice());else for(const k of [0,1])zoomTrack(k,z==='in'?0.6:1/0.6);drawMap()});
+  document.querySelector('#mapdlg .mctl').addEventListener('click',e=>{const z=e.target.dataset.z;if(!z||!M)return;if(z==='reset')M.view=M.dom.map(d=>d.slice());else for(const k of M.view.keys())zoomTrack(k,z==='in'?0.6:1/0.6);drawMap()});
   for(const id of ['mflip','mall'])$(id).addEventListener('change',drawMap);
   $('mclose').addEventListener('click',()=>$('mapdlg').close());
   window.addEventListener('resize',drawMap);
@@ -330,6 +400,7 @@ $('f').addEventListener('submit',e=>{e.preventDefault();const q=$('q').value.tri
 $('ref').addEventListener('change',async()=>{$('out').innerHTML='';$('q').value='';await loadGenes($('ref').value)});
 $('ex').addEventListener('click',e=>{const b=e.target.closest('button[data-g]');if(b){$('q').value=b.dataset.g;show($('ref').value,b.dataset.g)}});
 $('out').addEventListener('click',async e=>{const mb=e.target.closest('.mapbtn');if(mb){openMap(mb.dataset.t,mb.dataset.c);return}const f=e.target.closest('button[data-f]');if(f){famFilter=f.dataset.f;render();return}
+  if(e.target.closest('#gmap')){openGeneMap();return}
   if(e.target.closest('#cp')){try{await navigator.clipboard.writeText(tsv());e.target.textContent='Copied'}catch(_){e.target.textContent='Copy blocked'}setTimeout(()=>{const b=$('cp');if(b)b.textContent='Copy table (TSV)'},1600);return}
   const tr=e.target.closest('tr.t');if(tr)detail(tr)});
 $('out').addEventListener('change',e=>{if(e.target.id==='famsel'&&e.target.value){famFilter=e.target.value;render()}});
